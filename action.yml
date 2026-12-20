@@ -1,0 +1,88 @@
+name: Export Student Package
+description: Exportiert ein Schulprojekt (Voll- oder Delta-Paket) inkl. optionaler Build-/IDE-Dateien und VS-Code-Workspace.
+
+inputs:
+  src:
+    description: 'Quellverzeichnis des Projekts'
+    required: false
+    default: '.'
+  out:
+    description: 'Zielverzeichnis für den Export'
+    required: false
+    default: '/tmp/student-export'
+  tag:
+    description: 'Export-Tag (z. B. ab02) oder none für Voll-Export'
+    required: false
+    default: 'none'
+  with_build_files:
+    description: 'Build-/IDE-Dateien, apply_lesson_update.py, update/ und .code-workspace mitkopieren'
+    required: false
+    default: 'false'
+  workspace_name:
+    description: 'Basisname für <name>.code-workspace'
+    required: false
+    default: ''
+  include:
+    description: 'Optionale Sonderpfade (durch Leerzeichen oder Zeilenumbrüche getrennt)'
+    required: false
+    default: ''
+  python_version:
+    description: 'Python-Version für den Export'
+    required: false
+    default: '3.12'
+
+runs:
+  using: composite
+  steps:
+    - name: Python einrichten
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python_version }}
+
+    - name: Export-Skript ausführen
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        SRC_DIR: ${{ inputs.src }}
+        OUT_DIR: ${{ inputs.out }}
+        EXPORT_TAG: ${{ inputs.tag }}
+        WITH_BUILD_FILES: ${{ inputs.with_build_files }}
+        WORKSPACE_NAME: ${{ inputs.workspace_name }}
+        EXTRA_INCLUDES: ${{ inputs.include }}
+      run: |
+        python3 - <<'EOF'
+        import os
+        import shlex
+        import subprocess
+        import sys
+        from pathlib import Path
+
+        action_path = Path(os.environ["ACTION_PATH"])
+        script = action_path / "scripts" / "export_student.py"
+
+        cmd = [
+            sys.executable,
+            str(script),
+            "--src", os.environ.get("SRC_DIR", "."),
+            "--out", os.environ.get("OUT_DIR", "/tmp/student-export"),
+            "--tag", (os.environ.get("EXPORT_TAG", "none") or "none").strip(),
+        ]
+
+        if os.environ.get("WITH_BUILD_FILES", "").lower() == "true":
+            cmd.append("--with-build-files")
+            ws_name = os.environ.get("WORKSPACE_NAME", "").strip()
+            if ws_name:
+                cmd.extend(["--workspace-name", ws_name])
+
+        includes = [
+            part.strip()
+            for part in os.environ.get("EXTRA_INCLUDES", "").replace("\n", " ").split(" ")
+            if part.strip()
+        ]
+        if includes:
+            cmd.append("--include")
+            cmd.extend(includes)
+
+        print("Ausgeführter Befehl:", " ".join(shlex.quote(p) for p in cmd))
+        subprocess.run(cmd, check=True)
+        EOF
